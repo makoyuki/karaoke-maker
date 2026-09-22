@@ -1,0 +1,138 @@
+"""フェーズ1 CLI: 動画から音声を抽出し、AIで歌詞を単語レベルタイムスタンプ付きで
+書き起こして、目視確認・修正用のテキストファイルを出力する。
+
+使い方:
+    python transcribe.py <video>
+
+生成された "<video>.lyrics.txt" をテキストエディタで開き、聞き取りが
+間違っている単語だけを修正してから build_karaoke.py に渡す。
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import config
+import ffmpeg_utils
+import lyrics_format
+
+
+def transcribe_words(
+    audio_path,
+    language: str = "en",
+    model_size: str | None = None,
+    device: str | None = None,
+    compute_type: str | None = None,
+) -> list[lyrics_format.Word]:
+    """faster-whisperで単語レベルタイムスタンプ付き書き起こしを行う。
+
+    ASRの実装はこの関数の裏に隠蔽してある。将来whisperx等に差し替える場合も
+    ここだけの変更で済み、lyrics_format/ass_builder/audio_mixer 側は影響を受けない。
+    """
+    from faster_whisper import WhisperModel
+    import torch
+
+    model_size = model_size or config.WHISPER_MODEL_SIZE
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    if compute_type is None:
+        compute_type = "float16" if device == "cuda" else "int8"
+
+    print(f"faster-whisperロード中 (model={model_size}, device={device}, compute_type={compute_type}) ...")
+    model = WhisperModel(model_size, device=device, compute_type=compute_type)
+
+    segments, _info = model.transcribe(
+        str(audio_path),
+        language=language,
+        word_timestamps=True,
+        vad_filter=True,
+    )
+
+    words: list[lyrics_format.Word] = []
+    for segment in segments:
+        if not segment.words:
+            continue
+        for w in segment.words:
+            text = w.word.strip()
+            if not text:
+                continue
+            words.append(lyrics_format.Word(text=text, start_ms=int(round(w.start * 1000))))
+    return words
+
+
+def group_words_by_gap(
+    words: list[lyrics_format.Word],
+    gap_threshold_ms: int = 700,
+) -> list[lyrics_format.LyricsGroup]:
+    """単語間の間隔が一定以上あるところで歌詞の表示行(グループ)に分割する簡易ヒューリスティック。
+    グループ化はあくまで表示上の区切りの初期推定であり、正確な終了時刻は
+    lyrics_format.assign_end_times で別途計算するため、多少の粗さは許容している。"""
+    if not words:
+        return []
+    groups: list[lyrics_format.LyricsGroup] = []
+    current = [words[0]]
+    for prev, word in zip(words, words[1:]):
+        gap = word.start_ms - prev.start_ms
+        if gap >= gap_threshold_ms:
+            groups.append(lyrics_format.LyricsGroup(words=current))
+            current = []
+        current.append(word)
+    groups.append(lyrics_format.LyricsGroup(words=current))
+    return groups
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="動画から音声を抽出し、AIで歌詞を書き起こして編集用ファイルを出力します"
+    )
+    parser.add_argument("video", help="動画ファイル")
+    parser.add_argument(
+        "--language", default="en",
+        help="言語コード (現状は英語(en)のみ動作確認済み。日本語は将来対応予定)",
+    )
+    parser.add_argument(
+        "--model", default=None,
+        help=f"faster-whisperモデルサイズ (既定: {config.WHISPER_MODEL_SIZE})",
+    )
+    args = parser.parse_args()
+
+    video_path = Path(args.video)
+    if not video_path.exists():
+        print(f"動画ファイルが見つかりません: {video_path}")
+        sys.exit(1)
+
+    paths = config.resolve_paths(video_path)
+    paths.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    print("=== 1/3: 音声を抽出 ===")
+    if not paths.audio_wav.exists():
+        ffmpeg_utils.extract_audio(video_path, paths.audio_wav)
+    else:
+        print(f"既存の音声ファイルを使用: {paths.audio_wav}")
+
+    print("=== 2/3: AIで書き起こし (単語レベルタイムスタンプ) ===")
+    words = transcribe_words(paths.audio_wav, language=args.language, model_size=args.model)
+    if not words:
+        print("書き起こし結果が空でした。音声に歌声が含まれているか確認してください。")
+        sys.exit(1)
+    groups = group_words_by_gap(words)
+
+    print("=== 3/3: 編集用歌詞ファイルを書き出し ===")
+    header = (
+        "karaoke-maker が自動生成した歌詞ドラフトです。\n"
+        f"元動画: {video_path.name}\n"
+        "各行の [MM:SS.mmm] の後ろのテキスト部分だけを、実際の歌詞に合わせて修正してください。\n"
+        "タイムスタンプ自体は基本的に触らなくて構いません。\n"
+        "空行は歌詞の表示行(グループ)の区切りです。行の追加・削除も可能ですが、\n"
+        "単語を追加/削除するとタイミングが多少ずれる場合があります。\n"
+        "修正が終わったら次のコマンドで動画を生成してください:\n"
+        f"  python build_karaoke.py \"{video_path.name}\" \"{paths.lyrics_draft.name}\""
+    )
+    lyrics_format.write_lyrics_file(paths.lyrics_draft, groups, header_comment=header)
+    print(f"歌詞ドラフトを書き出しました: {paths.lyrics_draft}")
+    print("テキストエディタで歌詞を確認・修正してから build_karaoke.py を実行してください。")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,14 @@
+karaoke_env/
+venv/
+__pycache__/
+*.pyc
+ffmpeg/
+ffmpeg.zip
+
+# 楽曲ごとの中間/出力ファイル(ソースコードではないため追跡しない)
+*.karaoke_cache/
+*.karaoke.mp4
+*.lyrics.txt
+*.wav
+
+.DS_Store

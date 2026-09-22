@@ -1,0 +1,132 @@
+# CLAUDE.md
+
+このリポジトリで作業する際にClaude Codeへ向けたガイダンス。
+
+## What this is
+
+手持ちの音楽動画(MV)ファイルから自分専用のカラオケ動画を作るツール。
+歌詞をAI(faster-whisper)で自動書き起こし → ユーザーがテキストのみを目視確認・修正 →
+歌唱区間だけボーカルを下げ(Demucsで分離したインストゥルメンタルとクロスフェード合成)、
+単語ごとに色が流れる(`\k`カラオケタグの)字幕を焼き込む、という2段階パイプライン。
+
+英語の曲のみ動作確認対象。日本語対応は将来フェーズであり、現状未実装(ASRの
+`transcribe_words()` に `language` を渡せる設計にはしてあるが、日本語の単語分割・
+グループ化ヒューリスティックは未検証)。URL/YouTubeダウンロード機能は意図的に含めていない。
+
+## 実行環境についての重要な前提
+
+このコード自体はGPU/ffmpegのないLinux開発機で書かれており、**実行はWindows 11・
+16GB RAM・GPU搭載機で行う**想定。このリポジトリの実処理(ASR/Demucs/ffmpeg)は
+開発時に一切実機検証できていない。テスト可能だったのは `tests/` 配下の純Pythonロジック
+(歌詞フォーマットのパース、ASS生成、音声ミキシングのゲイン計算)のみ。
+
+### Windows機での検証チェックリスト(初回セットアップ時に必ず確認)
+
+1. `pip install -r requirements.txt` が通ること。実際に解決された torch/ctranslate2/demucs
+   のバージョンを確認し、必要なら `requirements.txt` をピン止めし直す。
+2. `python -c "import torch; print(torch.cuda.is_available())"` でGPU認識確認。
+3. faster-whisperの `large-v3` モデルロードでcuDNN関連のDLLエラーが出ないか
+   (`requirements.txt` の `ctranslate2` バージョン範囲コメント参照)。
+4. `python setup_ffmpeg.py` 後 `ffmpeg\ffmpeg.exe -version` が通ること。
+5. 短い(30秒程度の)クリップで `transcribe.py` を実行し、`.lyrics.txt` のタイミングが
+   実際の音声とだいたい合っているか耳で確認。
+6. 歌詞テキストを数単語わざと修正してから `build_karaoke.py` が問題なく動くこと。
+7. `separate_vocals.py` のキャッシュが効き、歌詞テキストだけ直した再実行でDemucsが
+   再実行されないこと。
+8. `audio_mixer.build_mixed_audio` 内のサンプルレート一致 `assert` が発火しないこと
+   (Demucsが44.1kHz固定で出力し、原音と異なる場合の既知リスク。発火したら
+   `separate_vocals.py` のリサンプル処理を確認)。
+9. クロスフェード境界でクリック音がないか耳で確認。あれば `audio_mixer` の
+   `curve` を `"equal_power"` に切り替えて再確認。
+10. 間奏など歌詞のない区間が原音のまま(ボーカル除去されていない)ことの確認。
+11. `\k`カラオケ色送りが実際に単語ごとに流れて見える(静止字幕になっていない)こと。
+12. 3分超の動画で終端まで音ズレがないか確認。
+13. ドライブレターのコロン＋スペースを含むパス(例: `D:\My Videos\song.mp4`)での
+    エンドツーエンド動作確認(下記のffmpegの既知の落とし穴に関連)。
+
+## Architecture
+
+- **`config.py`** — モデル名・クロスフェード長・ASSの見た目などの定数と、
+  動画パスから中間/出力ファイルパス一式を導出する `resolve_paths()`。
+  2つのエントリスクリプト(`transcribe.py`/`build_karaoke.py`)双方が参照するため独立モジュールにした。
+- **`lyrics_format.py`** — 編集可能な歌詞タイミングファイル(`[MM:SS.mmm] word` 形式、
+  空行でグループ区切り)のパーサ/ライタ。`assign_end_times()` が各単語の終了時刻を
+  埋める(グループ内は次単語の開始時刻、グループ末尾/ファイル末尾は
+  `LAST_WORD_HOLD_MS` でホールドしつつ次グループ開始/動画終端でクランプ)。
+  `group_time_range()` がボーカルダッキング用の時間窓(pre/post-rollパディング込み)を返す。
+  numpy等の重い依存なし、このLinux機でも `python3 tests/test_lyrics_format.py` で全件検証済み。
+- **`ass_builder.py`** — 歌詞グループ(要 `assign_end_times` 済み)から `\k` カラオケタグ付き
+  ASSテキストを生成。PrimaryColour=歌唱済み色、SecondaryColour=未歌唱色という
+  libassの標準的な割り当てに従う。行の実際の歌唱開始より `ASS_LEAD_IN_MS` 早く
+  表示されるよう、先頭に空の `\k` セグメントを挿入するひと工夫あり。
+  こちらも重い依存なし、`tests/test_ass_builder.py` で検証済み。
+- **`audio_mixer.py`** — `compute_gain_envelope()` が歌詞区間の時間窓群から
+  instrumental_gain配列(0=原音, 1=インストゥルメンタル)を計算する純numpy関数
+  (近接窓は `merge_windows()` でマージしてランプ衝突を防止)。`build_mixed_audio()` が
+  実際に原音/インストゥルメンタルWAVを読み込んでこのゲインでクロスフェード合成する
+  (soundfileはこの関数内でのみ遅延import)。線形クロスフェードを既定とし、
+  クリックが気になる場合は `curve="equal_power"` に切替可能。Demucsのサンプルレートが
+  原音と異なる場合に備えた `resample_linear()`(簡易線形補間)も持つ。
+  ゲイン計算部分は `tests/test_audio_mixer.py` で検証済み(要numpy)。
+- **`ffmpeg_utils.py`** — `escape_ffmpeg_filter_path()`(後述の既知の落とし穴の回避)、
+  `run_ffmpeg()`、`probe_duration_ms()`/`probe_video_size()`(ffprobe経由)、
+  `extract_audio()`。ffmpegバイナリは `./ffmpeg/ffmpeg(.exe)` を優先しPATH上のものに
+  フォールバックする(`setup_ffmpeg.py` の出力先と対応)。
+- **`setup_ffmpeg.py`** — `video_translator/setup_ffmpeg.py` から移植。BtbNのWindows静的ビルドを
+  `./ffmpeg/` に展開する。Windows専用。
+- **`subtitle_burner.py`** — `burn_subtitles()` でASSを `ass=` フィルタ経由で焼き込み
+  (音声はこの時点ではまだ元のまま)、`mux_audio()` で焼き込み済み動画にダッキング後の
+  音声を差し替えて結合する2段階構成。
+- **`transcribe.py`** — フェーズ1。`transcribe_words()` がfaster-whisperで単語レベル
+  タイムスタンプ付き書き起こしを行う。ASR実装はこの1関数の裏に隠蔽してあり、
+  将来whisperx等に差し替える場合もここだけの変更で完結する設計(他モジュールは
+  `lyrics_format.Word` のリストだけを見る)。`group_words_by_gap()` が単語間の無音間隔
+  から歌詞の表示行(グループ)を推定する簡易ヒューリスティック。
+- **`separate_vocals.py`** — Demucs (`htdemucs_ft`)でボーカル分離し、インストゥルメンタル
+  ステムを `<動画名>.karaoke_cache/instrumental.wav` にキャッシュする。歌詞テキストの
+  修正だけなら再実行不要になるよう、`build_karaoke.py` から呼ばれても既存キャッシュが
+  あれば即座に返す。単独実行も可能。
+- **`build_karaoke.py`** — フェーズ2のオーケストレーター。動画長取得 → 歌詞パース・
+  終了時刻計算 → 音声抽出(未抽出時) → ボーカル分離(キャッシュ利用) → ダッキング音声合成 →
+  ASS生成・焼き込み → 音声差し替え、の順に上記モジュールを呼び出す。
+
+### なぜ2段階(transcribe → 手動編集 → build)か
+
+AIの書き起こしは完璧ではないため、ユーザーが実際の歌詞と照らし合わせてテキストだけ
+修正する工程を挟む。タイムスタンプの手修正は前提にしていない
+(音声側のダッキング窓は単語レベルではなくグループ単位+パディングで計算するため、
+数百ms程度の単語タイミング誤差は音質に影響しない設計になっている)。
+
+### なぜfaster-whisperでwhisperxではないか
+
+ダッキング窓がグループ単位+pre/post-rollパディングである以上、単語タイミングの
+精度差は見た目のカラオケ色送りにしか影響しない。whisperxはpyannote-audio等の
+重くバージョン敏感な依存を追加するが、このLinux開発機ではそれを検証する手段がない。
+将来の日本語対応でもfaster-whisperの単語タイムスタンプは言語非依存に動作する
+(whisperxの強制アライメントモデルは言語ごとの整備状況にばらつきがある)。
+
+## 既知のWindows/ffmpegの落とし穴
+
+`video_translator/subtitle_adder.py` で見つかった既知の問題を
+`ffmpeg_utils.escape_ffmpeg_filter_path()` に移植・集約している: ffmpegの
+`ass=`/`subtitles=` フィルタは独自の `:` 区切りパーサーを持ち、ドライブレターの
+コロンをバックスラッシュ1つ(`\:`)ではエスケープできず、バックスラッシュ2つ
+(`\\:`)でのみ正しく1文字のコロンとして扱われる(実機のffmpegで確認済み)。
+このプロジェクトでは `subtitle_burner.py` の `ass=` フィルタ構築箇所でのみこの
+問題に該当するため、必ず `ffmpeg_utils.escape_ffmpeg_filter_path()` 経由でパスを
+組み立てること。
+
+## テスト
+
+```bash
+python3 tests/test_lyrics_format.py
+python3 tests/test_ass_builder.py
+python3 tests/test_audio_mixer.py   # numpyが必要
+```
+
+pytestが入っていればそのまま `pytest tests/` でも動く(各テストファイルは
+`test_*` 関数を素の `assert` で書いており、pytestにもスタンドアロン実行にも対応)。
+GPU/ffmpeg/Demucs/faster-whisperが絡む実処理は、このリポジトリでは検証できないため
+Windows機での手動確認が必須(上記チェックリスト参照)。
+
+このリポジトリのユーザー向け文言・コメント・コンソール出力はすべて日本語。

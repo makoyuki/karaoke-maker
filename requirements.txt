@@ -1,0 +1,25 @@
+--extra-index-url https://download.pytorch.org/whl/cu118
+
+# --- ASR (歌詞の自動書き起こし、単語レベルタイムスタンプ) ---
+faster-whisper>=1.0.0
+ctranslate2>=4.4.0,<4.5   # cuDNN8系との親和性を優先した目安。Windows機でDLLエラーが
+                           # 出た場合はまずこのレンジを疑って調整すること。
+
+# --- ボーカル分離 (歌詞区間のみボーカルを下げるために使用) ---
+demucs>=4.0.1
+torch>=2.4,<2.6
+torchaudio>=2.4,<2.6
+
+# --- 音声I/O・数値計算 ---
+numpy>=1.26,<2.3
+soundfile>=0.12.1
+
+# --- 補助 ---
+tqdm>=4.66
+
+# 注記:
+# この一覧はWindows(CUDA 11.8)機での初回インストールを想定した叩き台です。
+# 開発はネットワーク制約のあるLinux機で行っており、torch/demucs/ctranslate2
+# の相互バージョン解決はここでは検証できていません。Windows機で
+# `pip install -r requirements.txt` が通ったら、`pip freeze` の結果を見て
+# 必要ならこのファイルをピン止めし直してください。
