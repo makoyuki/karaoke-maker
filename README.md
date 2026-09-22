@@ -22,6 +22,25 @@ YouTube等のURLからのダウンロード機能はありません。ローカ�
 
 ## セットアップ (Windows)
 
+`run_transcribe.bat` と `run_build.bat` はどちらも、**初回実行時に仮想環境
+(`karaoke_env`)が無ければ自動で作成し、`pip install -r requirements.txt` と
+`python setup_ffmpeg.py` まで自動的に行います**。つまり最初にどちらを実行しても、
+そのタイミングで環境構築が完了します(2回目以降は既存の `karaoke_env` を
+activateするだけなのですぐ立ち上がります)。
+
+実際の利用の流れとしては歌詞書き起こしが先になるため、基本的には
+**最初に `run_transcribe.bat` を実行する**ことで環境構築も兼ねる形になります。
+ただし手順として `run_build.bat` を先に実行しても(歌詞ファイルがまだ無いので
+処理自体はその場でエラー終了しますが)、環境構築だけは同様に完了します。
+
+初回のパッケージインストールはtorch/Demucs/faster-whisper等の大きな
+パッケージを含むため、回線速度によっては数分〜数十分かかります。エラーで
+止まった場合はコンソールに表示される内容を確認し、`requirements.txt` の
+バージョン指定を調整してください(詳細は `CLAUDE.md` の
+「Windows機での検証チェックリスト」を参照)。
+
+手動でセットアップしたい場合は次のコマンドでも同じ状態になります:
+
 ```bat
 python -m venv karaoke_env
 karaoke_env\Scripts\activate
@@ -29,18 +48,31 @@ pip install -r requirements.txt
 python setup_ffmpeg.py
 ```
 
-`run_transcribe.bat` / `run_build.bat` は上記venvを自動でactivateしてから実行する
-ランチャーです。
-
 ## 使い方 (2段階フロー)
 
-### 1. AIで歌詞を書き起こす
+動画ファイル1本につき、`run_transcribe.bat` → (歌詞ファイルを手で修正) →
+`run_build.bat` の順で2回コマンドを実行します。どちらも動画ファイルへの
+パスを第1引数として渡します(スペースを含むパスは `"..."` で囲んでください)。
+
+### 1. `run_transcribe.bat` — AIで歌詞を書き起こす
 
 ```bat
-python transcribe.py "曲名.mp4"
+run_transcribe.bat "曲名.mp4"
 ```
 
-`曲名.lyrics.txt` という編集用の歌詞ファイルが生成されます。中身はこのような形式です:
+内部的には(環境構築後に) `python transcribe.py "曲名.mp4"` を実行しているだけなので、
+`transcribe.py` が受け付ける追加オプションはそのまま `run_transcribe.bat` にも渡せます:
+
+```bat
+run_transcribe.bat "曲名.mp4" --model medium
+```
+
+| オプション | 説明 |
+|---|---|
+| `--language` | 言語コード。既定は `en`(英語)。日本語は現状未検証。 |
+| `--model` | faster-whisperのモデルサイズ。既定は `large-v3`(精度重視・重い)。手元で遅すぎる場合は `medium` や `small` に落とすと速くなります。 |
+
+実行すると `曲名.lyrics.txt` という編集用の歌詞ファイルが生成されます。中身はこのような形式です:
 
 ```
 [00:12.340] Hello
@@ -54,29 +86,48 @@ python transcribe.py "曲名.mp4"
 - `[MM:SS.mmm]` の後ろの**テキスト部分だけ**を、実際の歌詞に合わせて修正してください。
   タイムスタンプ自体は基本的にそのままで構いません。
 - 空行は歌詞の表示行(1フレーズ)の区切りです。
+- `#` で始まる行はコメントとして無視されます(ファイル冒頭に使い方のメモが自動挿入されます)。
 
-### 2. 動画を生成する
+このファイルをテキストエディタ(メモ帳など)で開いて、聞き取りが間違っている
+単語だけを直してから保存してください。
+
+### 2. `run_build.bat` — 動画を生成する
 
 テキストの修正が終わったら:
 
 ```bat
-python build_karaoke.py "曲名.mp4" "曲名.lyrics.txt"
+run_build.bat "曲名.mp4" "曲名.lyrics.txt"
 ```
 
-`曲名.karaoke.mp4` が出力されます。歌詞区間のみボーカルが下がり(間奏等の
-原音部分はそのまま)、単語ごとに色が流れるカラオケ字幕が焼き込まれます。
-
-lyrics引数を省略すると `<動画名>.lyrics.txt` が自動的に使われます:
+第2引数(歌詞ファイル)を省略すると `<動画名>.lyrics.txt` が自動的に使われるので、
+ファイル名を変えていなければ次のようにも実行できます:
 
 ```bat
-python build_karaoke.py "曲名.mp4"
+run_build.bat "曲名.mp4"
 ```
+
+内部的には `python build_karaoke.py` を実行しており、次の追加オプションも渡せます:
+
+| オプション | 説明 |
+|---|---|
+| `--crossfade-ms` | 原音とインストゥルメンタルを切り替える際のクロスフェード長(既定200ms)。切り替わりでクリック音が気になる場合は大きくしてみてください。 |
+| `--pre-roll-ms` | 歌唱開始より何ms早くボーカルを下げ始めるか(既定200ms)。 |
+| `--post-roll-ms` | 歌唱終了後何ms経ってからボーカルを戻し始めるか(既定150ms)。 |
+
+実行すると `曲名.karaoke.mp4` が出力されます。歌詞区間のみボーカルが下がり(間奏等の
+原音部分はそのまま)、単語ごとに色が流れるカラオケ字幕が焼き込まれます。
+
+**注意**: `run_transcribe.bat` を一度も実行しておらず `曲名.lyrics.txt` が存在しない
+状態で `run_build.bat` を実行すると、環境構築だけは行われますが最後に
+「歌詞ファイルが見つかりません」というメッセージで処理は止まります。先に
+`run_transcribe.bat` を実行してください。
 
 ### ボーカル分離のキャッシュについて
 
-`build_karaoke.py` はDemucsによるボーカル分離結果を `<曲名>.karaoke_cache/instrumental.wav`
-にキャッシュします。歌詞テキストだけを修正して再実行しても、このキャッシュがあれば
-重いボーカル分離処理は再実行されません。
+`run_build.bat`(`build_karaoke.py`)はDemucsによるボーカル分離結果を
+`<曲名>.karaoke_cache/instrumental.wav` にキャッシュします。歌詞テキストだけを
+修正して `run_build.bat` を再実行しても、このキャッシュがあれば重いボーカル分離
+処理は再実行されません。
 
 ## 制限事項
 
