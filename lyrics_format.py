@@ -5,6 +5,15 @@
 空行は歌詞の表示行(グループ)の区切り。`#` で始まる行はコメントとして無視される。
 ユーザーはタイムスタンプ部分はそのままに、各行の単語テキストだけを
 聞き取り結果に合わせて修正することを想定している。
+
+任意で、単語が実際にどこまで伸ばされて歌われているかを明示したい場合は
+`[開始-終了]` の範囲形式も使える:
+    [01:00.240-01:03.500] Daydreamer
+これを指定すると、その単語の終了時刻は(自動推定ではなく)明示した値が使われる。
+単独で長く伸ばして歌われる単語(特にグループ最後の単語)は、既定の自動推定
+(次の単語の開始時刻、またはグループ最後なら固定のホールド時間)だと実際より
+早く歌い終わったと判定されてボーカルダッキングが早く終わり、原音のボーカルが
+そのぶん残ってしまうことがある。この記法はその場合の手動修正用。
 """
 from __future__ import annotations
 
@@ -12,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_WORD_LINE_RE = re.compile(r"^\[(\d+:\d{2}\.\d{1,3})\]\s?(.*)$")
+_WORD_LINE_RE = re.compile(r"^\[(\d+:\d{2}\.\d{1,3})(?:-(\d+:\d{2}\.\d{1,3}))?\]\s?(.*)$")
 _TIMESTAMP_RE = re.compile(r"^(\d+):(\d{2})\.(\d{1,3})$")
 
 
@@ -70,8 +79,14 @@ def parse_lyrics_text(text: str) -> list[LyricsGroup]:
         m = _WORD_LINE_RE.match(stripped)
         if not m:
             raise ValueError(f"歌詞行の形式が不正です: {raw_line!r}")
-        ts_str, word_text = m.groups()
-        current.append(Word(text=word_text, start_ms=parse_timestamp(ts_str)))
+        start_str, end_str, word_text = m.groups()
+        start_ms = parse_timestamp(start_str)
+        end_ms = parse_timestamp(end_str) if end_str else None
+        if end_ms is not None and end_ms <= start_ms:
+            raise ValueError(
+                f"終了時刻が開始時刻以前になっています: {raw_line!r}"
+            )
+        current.append(Word(text=word_text, start_ms=start_ms, end_ms=end_ms))
     flush()
     return groups
 
@@ -115,13 +130,18 @@ def assign_end_times(
 ) -> None:
     """各 Word.end_ms を埋める。
 
-    - グループ内の単語: 次の単語の開始時刻を終了時刻とする。
-    - グループ最後の単語: (開始 + last_word_hold_ms) を、次グループの開始時刻
-      または動画終端でクランプした値とする(次の単語が存在せず無限に伸びるのを防ぐ)。
+    - 歌詞ファイルで `[開始-終了]` 形式により終了時刻が明示されている単語は、
+      その値を尊重し上書きしない(次グループの開始時刻でのクランプのみ行う)。
+    - グループ内の単語(終了時刻未指定): 次の単語の開始時刻を終了時刻とする。
+    - グループ最後の単語(終了時刻未指定): (開始 + last_word_hold_ms) を、
+      次グループの開始時刻または動画終端でクランプした値とする
+      (次の単語が存在せず無限に伸びるのを防ぐ)。
     """
     for group in groups:
         words = group.words
         for i, word in enumerate(words):
+            if word.end_ms is not None:
+                continue  # 歌詞ファイルで明示的に指定された終了時刻を尊重する
             if i < len(words) - 1:
                 word.end_ms = words[i + 1].start_ms
             else:

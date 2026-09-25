@@ -101,6 +101,37 @@ def test_group_time_range_does_not_go_below_zero():
     assert start == 0
 
 
+def test_parse_explicit_end_range_syntax():
+    text = "[01:00.240-01:03.500] Daydreamer\n"
+    groups = parse_lyrics_text(text)
+    w = groups[0].words[0]
+    assert w.start_ms == 60240
+    assert w.end_ms == 63500
+
+
+def test_parse_rejects_end_not_after_start():
+    try:
+        parse_lyrics_text("[01:00.240-00:59.000] bad\n")
+    except ValueError:
+        return
+    raise AssertionError("終了<=開始でも例外が出なかった")
+
+
+def test_assign_end_times_respects_explicit_end():
+    groups = [LyricsGroup(words=[Word("Daydreamer", 60240, end_ms=63500)])]
+    assign_end_times(groups, video_duration_ms=70000, last_word_hold_ms=1200)
+    assert groups[0].words[0].end_ms == 63500  # 500msホールドで上書きされない
+
+
+def test_assign_end_times_still_clamps_explicit_end_to_next_group():
+    groups = [
+        LyricsGroup(words=[Word("Daydreamer", 60240, end_ms=99999)]),  # 明示値が過大
+        LyricsGroup(words=[Word("next", 61000)]),
+    ]
+    assign_end_times(groups, video_duration_ms=100000)
+    assert groups[0].words[0].end_ms == 61000  # 次グループ開始でクランプ
+
+
 def test_shift_timestamps_positive_offset():
     groups = [LyricsGroup(words=[Word("a", 1000), Word("b", 1500)])]
     shift_timestamps(groups, 300)

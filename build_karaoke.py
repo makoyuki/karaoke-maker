@@ -59,7 +59,7 @@ def main() -> None:
         sys.exit(1)
     if args.offset_ms:
         lyrics_format.shift_timestamps(groups, args.offset_ms)
-    lyrics_format.assign_end_times(groups, duration_ms)
+    lyrics_format.assign_end_times(groups, duration_ms, last_word_hold_ms=config.LAST_WORD_HOLD_MS)
 
     print("=== 3/6: 音声を抽出 (未抽出の場合) ===")
     if not paths.audio_wav.exists():
