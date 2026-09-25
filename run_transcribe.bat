@@ -14,15 +14,13 @@ if not exist karaoke_env\Scripts\activate.bat (
 
 call karaoke_env\Scripts\activate.bat
 
-if not exist karaoke_env\.setup_complete (
-    echo 依存パッケージをインストール中です。初回は数分〜数十分かかる場合があります...
-    pip install -r requirements.txt
-    if errorlevel 1 (
-        echo 依存パッケージのインストールに失敗しました。requirements.txt を確認してください。
-        pause
-        exit /b 1
-    )
-    echo done> karaoke_env\.setup_complete
+echo 依存パッケージを確認中です(インストール済みならすぐ終わります。requirements.txtに
+echo 変更があった場合や前回インストールが失敗している場合は、ここで再インストールします)...
+pip install -r requirements.txt
+if errorlevel 1 (
+    echo 依存パッケージのインストールに失敗しました。requirements.txt を確認してください。
+    pause
+    exit /b 1
 )
 
 if not exist ffmpeg\ffmpeg.exe (

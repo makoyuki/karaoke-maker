@@ -5,6 +5,14 @@ faster-whisper>=1.0.0
 ctranslate2>=4.4.0,<4.5   # cuDNN8-compatible range. If faster-whisper fails to
                           # load with a DLL error on Windows, try adjusting this first.
 
+# ctranslate2 (faster-whisper's backend) needs cuDNN8/cuBLAS DLLs but does not
+# bundle them itself. These pip wheels provide the same DLLs so no separate
+# system-wide cuDNN install is required; transcribe.py adds their bin folder
+# to PATH at runtime (see _add_nvidia_dll_dirs_to_path()). Windows-only fix for
+# "Could not locate cudnn_ops_infer64_8.dll" observed in practice.
+nvidia-cudnn-cu11>=8.9.4,<9
+nvidia-cublas-cu11>=11.11,<12
+
 # --- vocal separation (used to duck vocals only during lyric sections) ---
 demucs>=4.0.1
 torch>=2.4,<2.6

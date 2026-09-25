@@ -25,8 +25,15 @@
 1. `pip install -r requirements.txt` が通ること。実際に解決された torch/ctranslate2/demucs
    のバージョンを確認し、必要なら `requirements.txt` をピン止めし直す。
 2. `python -c "import torch; print(torch.cuda.is_available())"` でGPU認識確認。
-3. faster-whisperの `large-v3` モデルロードでcuDNN関連のDLLエラーが出ないか
-   (`requirements.txt` の `ctranslate2` バージョン範囲コメント参照)。
+3. faster-whisperの `large-v3` モデルロードでcuDNN関連のDLLエラーが出ないか。
+   **実機で `Could not locate cudnn_ops_infer64_8.dll` が発生することを確認済み** —
+   ctranslate2(faster-whisperのバックエンド)はcuDNN8/cuBLASのDLLを自前で
+   同梱しておらず、torchのCUDAホイールとも別物のため、torch/Demucsが動いていても
+   これだけ失敗する。対処として `requirements.txt` に `nvidia-cudnn-cu11` /
+   `nvidia-cublas-cu11` を追加し、`transcribe.py` の
+   `_add_nvidia_dll_dirs_to_path()` でそのDLLフォルダを実行時にPATHへ追加するように
+   した。それでも解決しない場合は `ctranslate2` のバージョン範囲(下記コメント参照)を
+   疑う。
 4. `python setup_ffmpeg.py` 後 `ffmpeg\ffmpeg.exe -version` が通ること。
 5. 短い(30秒程度の)クリップで `transcribe.py` を実行し、`.lyrics.txt` のタイミングが
    実際の音声とだいたい合っているか耳で確認。
@@ -66,17 +73,20 @@
   新たに`subprocess.run(..., text=True)`を追加する場合は必ず同様に`encoding`を明示すること。
 - 一方、Pythonの`.py`ソースファイル自体はPython 3の仕様でUTF-8前提として読み込まれるため
   問題なし。`lyrics_format.py`等のファイルI/Oも`encoding="utf-8"`を明示済み。
-- **`pip install`が途中で失敗した状態で再実行すると、依存パッケージが入っていないまま
-  素通りしてしまう既知の罠があった**。`run_transcribe.bat`/`run_build.bat`は当初
-  `karaoke_env\Scripts\activate.bat`の有無だけで「セットアップ済みか」を判定していたが、
-  `python -m venv`はvenv自体を作った後に`pip install`が失敗しても中断せず、venvフォルダは
-  存在してしまう。そのため上記のrequirements.txt起因のインストール失敗が起きた際、
-  venv自体は作成済みのため次回実行時に「セットアップ済み」と誤判定され、
-  `pip install`が二度と実行されず`ModuleNotFoundError: No module named 'faster_whisper'`
-  等で落ちる、という実際の事故が発生した。対策として、`pip install`が成功した時だけ
-  `karaoke_env\.setup_complete`という空マーカーファイルを作成し、両batファイルは
-  venvの有無ではなくこのマーカーファイルの有無で再インストールの必要性を判定するように
-  変更した。
+- **「セットアップ済みかどうか」の判定を軽量なマーカーファイルの有無だけで行うのは
+  事故のもとであることが実機で2回判明した**。最初は`karaoke_env\Scripts\activate.bat`の
+  有無だけで判定していたが、`python -m venv`はvenv自体を作った後に`pip install`が
+  requirements.txtのcp932エラーで失敗してもvenvフォルダ自体は残るため、次回実行時に
+  「セットアップ済み」と誤判定され`pip install`が二度と走らず
+  `ModuleNotFoundError: No module named 'faster_whisper'`で落ちた。次に成功時だけ書く
+  マーカーファイル(`karaoke_env\.setup_complete`)方式に変えたが、これも
+  requirements.txtへの追記(下記のnvidia-cudnn-cu11/nvidia-cublas-cu11追加)を
+  ユーザーの手元に反映するには結局マーカーファイルを手動削除する必要があり、同種の
+  「変更したのに反映されない」事故を再発させる設計だった。最終的に**マーカー判定を
+  やめ、両batファイルは毎回`pip install -r requirements.txt`を実行する**方式にした
+  (既に全て入っていればpipは数秒で「Requirement already satisfied」を返すだけなので、
+  実行時間への影響は小さい。requirements.txtの変更やインストール失敗からの再実行を
+  自動的に正しく扱えることの方を優先した)。
 
 ## Architecture
 

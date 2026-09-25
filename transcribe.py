@@ -10,12 +10,38 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 import config
 import ffmpeg_utils
 import lyrics_format
+
+
+def _add_nvidia_dll_dirs_to_path() -> None:
+    """Windows限定: faster-whisperのバックエンドであるctranslate2は、動作に
+    cuDNN8系のDLL(cudnn_ops_infer64_8.dll等)を必要とするが、これを自前で
+    同梱していない。torchのCUDAホイールとは別物であり、torch/Demucsが動いていても
+    ctranslate2は見つけられない("Could not locate cudnn_ops_infer64_8.dll"で失敗する)。
+
+    requirements.txtでインストールしている nvidia-cudnn-cu11 / nvidia-cublas-cu11
+    パッケージが同じDLL群を同梱しているため、そのbinフォルダをこのプロセスのPATHに
+    追加することでシステム側への別途インストールなしに解決する。
+    """
+    if os.name != "nt":
+        return
+    try:
+        import nvidia.cudnn
+        import nvidia.cublas
+    except ImportError:
+        # 未インストールならここでは何もしない(WhisperModelのロードでエラーが出た場合は
+        # requirements.txtのnvidia-cudnn-cu11/nvidia-cublas-cu11が入っているか確認する)。
+        return
+    for module in (nvidia.cudnn, nvidia.cublas):
+        bin_dir = Path(module.__file__).resolve().parent / "bin"
+        if bin_dir.is_dir():
+            os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
 def transcribe_words(
@@ -30,6 +56,7 @@ def transcribe_words(
     ASRの実装はこの関数の裏に隠蔽してある。将来whisperx等に差し替える場合も
     ここだけの変更で済み、lyrics_format/ass_builder/audio_mixer 側は影響を受けない。
     """
+    _add_nvidia_dll_dirs_to_path()
     from faster_whisper import WhisperModel
     import torch
 
