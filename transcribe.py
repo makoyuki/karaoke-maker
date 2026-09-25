@@ -57,8 +57,19 @@ def transcribe_words(
     model_size: str | None = None,
     device: str | None = None,
     compute_type: str | None = None,
-) -> list[lyrics_format.Word]:
-    """faster-whisperで単語レベルタイムスタンプ付き書き起こしを行う。
+    max_words_per_group: int = config.MAX_WORDS_PER_GROUP,
+) -> list[lyrics_format.LyricsGroup]:
+    """faster-whisperで単語レベルタイムスタンプ付き書き起こしを行い、歌詞の
+    表示行(グループ)ごとに分けて返す。
+
+    グループの区切りはWhisper自身が判断したセグメント境界をそのまま使う
+    (単語間の無音間隔だけを見る自前のヒューリスティックではない)。日本語のように
+    単語間に空白がなく、単語レベルタイムスタンプが文字/モーラ単位まで細かくなる
+    言語では、単語間の無音間隔だけで行を判断すると実機で「1行に1〜2文字」まで
+    不自然に細切れになることが確認された。Whisper自身のセグメント分割は
+    (言語を問わず)本来の発話の区切りに近いという前提で、これを利用する。
+    1セグメントが max_words_per_group を超える場合は、それでも強制的に分割する
+    (前奏・間奏の直後などで極端に長いセグメントになるケースの安全網)。
 
     `audio_path` にはボーカルのみに分離済みの音声(separate_vocals.separate_stems()の
     vocals_path)を渡すことを想定している。伴奏が混ざった原音のまま渡すと、楽器の音に
@@ -100,7 +111,7 @@ def transcribe_words(
         hallucination_silence_threshold=config.WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC,
     )
 
-    words: list[lyrics_format.Word] = []
+    groups: list[lyrics_format.LyricsGroup] = []
     for segment in segments:
         if not segment.words:
             continue
@@ -111,12 +122,14 @@ def transcribe_words(
                 f"{_format_mmss(int(round(segment.end * 1000)))}): {segment.text!r}"
             )
             continue
+        seg_words: list[lyrics_format.Word] = []
         for w in segment.words:
             text = w.word.strip()
             if not text:
                 continue
-            words.append(lyrics_format.Word(text=text, start_ms=int(round(w.start * 1000))))
-    return words
+            seg_words.append(lyrics_format.Word(text=text, start_ms=int(round(w.start * 1000))))
+        groups.extend(_split_into_groups(seg_words, max_words_per_group))
+    return groups
 
 
 def _looks_like_hallucination(text: str) -> bool:
@@ -124,30 +137,22 @@ def _looks_like_hallucination(text: str) -> bool:
     return any(phrase in text for phrase in config.WHISPER_HALLUCINATION_PHRASES)
 
 
-def group_words_by_gap(
+def _split_into_groups(
     words: list[lyrics_format.Word],
-    gap_threshold_ms: int = 700,
-    max_words_per_group: int = config.MAX_WORDS_PER_GROUP,
+    max_words_per_group: int,
 ) -> list[lyrics_format.LyricsGroup]:
-    """単語間の間隔が一定以上あるところで歌詞の表示行(グループ)に分割する簡易ヒューリスティック。
-    グループ化はあくまで表示上の区切りの初期推定であり、正確な終了時刻は
-    lyrics_format.assign_end_times で別途計算するため、多少の粗さは許容している。
-
-    無音間隔が閾値未満でも、1グループが max_words_per_group を超えたら強制的に
-    分割する(元の歌詞で複数行に分かれている部分が間が詰まって歌われたことで
-    1グループに混ざり、字幕が画面からはみ出すほど長くなることがあるため)。"""
+    """words を max_words_per_group を超えないよう、なるべく均等な連続チャンクに分割する。
+    (7+1のような偏った分割にならないよう、チャンク数からチャンクサイズを逆算する)"""
     if not words:
         return []
-    groups: list[lyrics_format.LyricsGroup] = []
-    current = [words[0]]
-    for prev, word in zip(words, words[1:]):
-        gap = word.start_ms - prev.start_ms
-        if gap >= gap_threshold_ms or len(current) >= max_words_per_group:
-            groups.append(lyrics_format.LyricsGroup(words=current))
-            current = []
-        current.append(word)
-    groups.append(lyrics_format.LyricsGroup(words=current))
-    return groups
+    if len(words) <= max_words_per_group:
+        return [lyrics_format.LyricsGroup(words=words)]
+    num_chunks = -(-len(words) // max_words_per_group)  # ceil division
+    chunk_size = -(-len(words) // num_chunks)
+    return [
+        lyrics_format.LyricsGroup(words=words[i:i + chunk_size])
+        for i in range(0, len(words), chunk_size)
+    ]
 
 
 def find_large_gaps(
@@ -183,7 +188,7 @@ def main() -> None:
     parser.add_argument("video", help="動画ファイル")
     parser.add_argument(
         "--language", default="en",
-        help="言語コード (現状は英語(en)のみ動作確認済み。日本語は将来対応予定)",
+        help="言語コード (例: en, ja。省略時は en。日本語曲を処理する場合は必ず ja を指定すること)",
     )
     parser.add_argument(
         "--model", default=None,
@@ -209,11 +214,10 @@ def main() -> None:
     _instrumental_path, vocals_path = separate_vocals.separate_stems(paths.audio_wav, paths.cache_dir)
 
     print("=== 3/4: AIで書き起こし (単語レベルタイムスタンプ、分離済みボーカルを使用) ===")
-    words = transcribe_words(vocals_path, language=args.language, model_size=args.model)
-    if not words:
+    groups = transcribe_words(vocals_path, language=args.language, model_size=args.model)
+    if not groups:
         print("書き起こし結果が空でした。音声に歌声が含まれているか確認してください。")
         sys.exit(1)
-    groups = group_words_by_gap(words)
 
     gaps = find_large_gaps(groups)
     if gaps:

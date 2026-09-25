@@ -4,36 +4,41 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from lyrics_format import Word
-from transcribe import group_words_by_gap, find_large_gaps, _format_mmss, _looks_like_hallucination
+from transcribe import _split_into_groups, find_large_gaps, _format_mmss, _looks_like_hallucination
 
 
-def test_group_words_by_gap_splits_on_long_pause():
-    words = [Word("Hello", 1000), Word("world", 1500), Word("how", 3000), Word("are", 3200)]
-    groups = group_words_by_gap(words, gap_threshold_ms=700, max_words_per_group=100)
-    assert len(groups) == 2
-    assert [w.text for w in groups[0].words] == ["Hello", "world"]
-    assert [w.text for w in groups[1].words] == ["how", "are"]
+def test_split_into_groups_returns_single_group_when_within_limit():
+    words = [Word(str(i), i * 300) for i in range(5)]
+    groups = _split_into_groups(words, max_words_per_group=7)
+    assert len(groups) == 1
+    assert len(groups[0].words) == 5
 
 
-def test_group_words_by_gap_force_splits_long_run_without_pause():
-    # 実機で報告された事例の再現: 間が詰まった14単語(間隔は全て700ms未満)。
+def test_split_into_groups_splits_evenly_when_over_limit():
+    # 実機で報告された事例の再現: 間が詰まって1セグメントにまとまった14単語。
     starts = [53300, 53860, 54400, 54580, 54820, 55120, 55460,
               55620, 55880, 56280, 56560, 56740, 57100, 57340]
     texts = ["Holding", "you,", "I", "start", "to", "wonder", "that",
              "pull", "you", "out", "or", "drag", "you", "under"]
     words = [Word(t, s) for t, s in zip(texts, starts)]
 
-    groups = group_words_by_gap(words, gap_threshold_ms=700, max_words_per_group=7)
+    groups = _split_into_groups(words, max_words_per_group=7)
     assert len(groups) == 2
     assert all(len(g.words) <= 7 for g in groups)
     assert sum(len(g.words) for g in groups) == 14
 
 
-def test_group_words_by_gap_does_not_split_short_run():
-    words = [Word(str(i), i * 300) for i in range(5)]
-    groups = group_words_by_gap(words, gap_threshold_ms=700, max_words_per_group=7)
-    assert len(groups) == 1
-    assert len(groups[0].words) == 5
+def test_split_into_groups_avoids_lopsided_split():
+    # 8単語/上限7 は 7+1 ではなく 4+4 のような均等な分割が望ましい。
+    words = [Word(str(i), i * 100) for i in range(8)]
+    groups = _split_into_groups(words, max_words_per_group=7)
+    assert len(groups) == 2
+    sizes = sorted(len(g.words) for g in groups)
+    assert sizes == [4, 4]
+
+
+def test_split_into_groups_empty_input():
+    assert _split_into_groups([], max_words_per_group=7) == []
 
 
 def test_find_large_gaps_detects_gap_between_groups():
