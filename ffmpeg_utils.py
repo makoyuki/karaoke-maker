@@ -40,7 +40,7 @@ def run_ffmpeg(args: list[str]) -> subprocess.CompletedProcess:
     """`args` を ffmpeg のオプション列として実行する(先頭にバイナリ名は含めない)。"""
     cmd = [find_ffmpeg()] + args
     print(f"実行: {' '.join(cmd)}")
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         print(result.stderr)
         raise RuntimeError(f"ffmpegの実行に失敗しました (code={result.returncode})")
@@ -53,7 +53,7 @@ def probe_duration_ms(path) -> int:
         "-show_entries", "format=duration",
         "-of", "json", str(path),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise RuntimeError(f"ffprobeの実行に失敗しました: {result.stderr}")
     data = json.loads(result.stdout)
@@ -67,7 +67,7 @@ def probe_video_size(path) -> tuple[int, int]:
         "-show_entries", "stream=width,height",
         "-of", "json", str(path),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise RuntimeError(f"ffprobeの実行に失敗しました: {result.stderr}")
     data = json.loads(result.stdout)

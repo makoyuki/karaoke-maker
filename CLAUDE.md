@@ -44,6 +44,29 @@
 13. ドライブレターのコロン＋スペースを含むパス(例: `D:\My Videos\song.mp4`)での
     エンドツーエンド動作確認(下記のffmpegの既知の落とし穴に関連)。
 
+### 日本語版Windows(cp932ロケール)での既知の落とし穴
+
+実際にWindows機(日本語ロケール)で`run_transcribe.bat`を実行した際に発生した問題:
+
+- **`requirements.txt`に非ASCII文字を入れてはいけない**。pipの requirements
+  ファイルパーサはBOMが無いとOSのロケールでファイルをデコードしようとする。
+  日本語版Windowsのロケールはcp932(Shift-JIS)であり、UTF-8で書かれた日本語コメントを
+  含んでいると `UnicodeDecodeError: 'cp932' codec can't decode byte ...` で
+  `pip install` 全体が失敗する。日本語の説明は`README.md`/`CLAUDE.md`側に書き、
+  `requirements.txt`自体は常にASCIIのみに保つこと。
+- **`.bat`ファイル内の日本語`echo`が文字化けする**。`.bat`ファイルはUTF-8で保存しているが、
+  cmd.exeの既定コンソールコードページは日本語版Windowsではcp932のため、UTF-8のマルチバイト
+  文字が正しく表示されない。`run_transcribe.bat`/`run_build.bat`の先頭で`chcp 65001 >nul`を
+  実行してコンソールをUTF-8に切り替えることで対処している。
+- **`subprocess.run(..., text=True)`にも同じロケール依存の罠がある**。`encoding`を
+  明示しないと`text=True`はOSロケール(cp932)でデコードしようとし、ffmpeg/ffprobeの
+  出力にUTF-8由来の非ASCII文字が混ざる(例: 日本語のファイル名を処理した場合)と同種の
+  `UnicodeDecodeError`で落ちる可能性がある。`ffmpeg_utils.py`の全ての`subprocess.run`
+  呼び出しは`encoding="utf-8", errors="replace"`を明示することでこれを回避している。
+  新たに`subprocess.run(..., text=True)`を追加する場合は必ず同様に`encoding`を明示すること。
+- 一方、Pythonの`.py`ソースファイル自体はPython 3の仕様でUTF-8前提として読み込まれるため
+  問題なし。`lyrics_format.py`等のファイルI/Oも`encoding="utf-8"`を明示済み。
+
 ## Architecture
 
 - **`config.py`** — モデル名・クロスフェード長・ASSの見た目などの定数と、
