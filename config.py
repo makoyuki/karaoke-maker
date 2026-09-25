@@ -34,7 +34,11 @@ LAST_WORD_HOLD_MS = 1200  # 歌詞グループ最後の単語のハイライト/
                           # (lyrics_format.pyのモジュールdocstring参照)。
 
 # --- カラオケ字幕(ASS)の見た目 ---
-ASS_FONT_NAME = "Arial"
+# Windows標準搭載のフォントで、日本語(かな漢字)・英語の両方を問題なく描画できる。
+# Arial等の英語圏フォントは日本語グリフを持たないため、日本語歌詞では文字が
+# 表示されない(いわゆる文字化け/tofu)。日英どちらの曲でも共通して使えるよう、
+# 言語ごとに切り替える設計ではなくこの1フォントに統一している。
+ASS_FONT_NAME = "Yu Gothic"
 ASS_FONT_SIZE = 48
 ASS_FILL_COLOR = "&H0000FFFF"     # 歌唱済み(ハイライト): 黄色
 ASS_BASE_COLOR = "&H00FFFFFF"     # 未歌唱: 白
