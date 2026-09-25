@@ -112,17 +112,22 @@ def transcribe_words(
 def group_words_by_gap(
     words: list[lyrics_format.Word],
     gap_threshold_ms: int = 700,
+    max_words_per_group: int = config.MAX_WORDS_PER_GROUP,
 ) -> list[lyrics_format.LyricsGroup]:
     """単語間の間隔が一定以上あるところで歌詞の表示行(グループ)に分割する簡易ヒューリスティック。
     グループ化はあくまで表示上の区切りの初期推定であり、正確な終了時刻は
-    lyrics_format.assign_end_times で別途計算するため、多少の粗さは許容している。"""
+    lyrics_format.assign_end_times で別途計算するため、多少の粗さは許容している。
+
+    無音間隔が閾値未満でも、1グループが max_words_per_group を超えたら強制的に
+    分割する(元の歌詞で複数行に分かれている部分が間が詰まって歌われたことで
+    1グループに混ざり、字幕が画面からはみ出すほど長くなることがあるため)。"""
     if not words:
         return []
     groups: list[lyrics_format.LyricsGroup] = []
     current = [words[0]]
     for prev, word in zip(words, words[1:]):
         gap = word.start_ms - prev.start_ms
-        if gap >= gap_threshold_ms:
+        if gap >= gap_threshold_ms or len(current) >= max_words_per_group:
             groups.append(lyrics_format.LyricsGroup(words=current))
             current = []
         current.append(word)
