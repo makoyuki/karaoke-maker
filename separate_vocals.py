@@ -1,5 +1,9 @@
-"""Demucsによるボーカル分離。インストゥルメンタル(ボーカル以外)ステムを
-キャッシュディレクトリに保存し、以後は再実行しない。
+"""Demucsによるボーカル分離。インストゥルメンタル(ボーカル以外)ステムと
+ボーカルのみのステムを両方キャッシュディレクトリに保存し、以後は再実行しない。
+
+ボーカルのみのステムは transcribe.py がASR(書き起こし)の入力として使う
+(伴奏が混ざった原音のままだと歌詞の聞き取り精度が落ちるため)。
+インストゥルメンタルは build_karaoke.py が歌詞区間のボーカルダッキングに使う。
 
 歌詞テキストの修正だけであれば build_karaoke.py を再実行してもこの重い処理は
 スキップされる(音声抽出結果が変わらない限り再分離は不要なため)。
@@ -22,9 +26,15 @@ def _read_sample_rate(path) -> int:
     return info.samplerate
 
 
-def separate(audio_wav_path, cache_dir, model_name: str = config.DEMUCS_MODEL, device: str | None = None) -> Path:
-    """`audio_wav_path` からボーカルを除いたインストゥルメンタルを生成し、
-    `cache_dir/instrumental.wav` に保存してそのパスを返す。既にあれば再利用する。
+def separate_stems(
+    audio_wav_path,
+    cache_dir,
+    model_name: str = config.DEMUCS_MODEL,
+    device: str | None = None,
+) -> tuple[Path, Path]:
+    """`audio_wav_path` をDemucsでボーカル/インストゥルメンタルに分離し、
+    `cache_dir/instrumental.wav` と `cache_dir/vocals.wav` に保存して
+    (instrumental_path, vocals_path) を返す。両方既にあれば再利用する。
 
     Demucsの公開APIの形(demucs.pretrained.get_model / demucs.apply.apply_model /
     demucs.audio.AudioFile)を利用している。Demucsのバージョンによりシグネチャが
@@ -32,9 +42,10 @@ def separate(audio_wav_path, cache_dir, model_name: str = config.DEMUCS_MODEL, d
     """
     cache_dir = Path(cache_dir)
     instrumental_path = cache_dir / "instrumental.wav"
-    if instrumental_path.exists():
-        print(f"キャッシュ済みインストゥルメンタルを使用: {instrumental_path}")
-        return instrumental_path
+    vocals_path = cache_dir / "vocals.wav"
+    if instrumental_path.exists() and vocals_path.exists():
+        print(f"キャッシュ済みのステムを使用: {instrumental_path}, {vocals_path}")
+        return instrumental_path, vocals_path
 
     import torch
     import soundfile as sf
@@ -68,22 +79,32 @@ def separate(audio_wav_path, cache_dir, model_name: str = config.DEMUCS_MODEL, d
     if "vocals" not in stems:
         raise RuntimeError(f"モデル {model_name} にvocalsステムがありません: {source_names}")
 
+    vocals = stems["vocals"]
     instrumental = sum(tensor for name, tensor in stems.items() if name != "vocals")
-    instrumental_np = instrumental.cpu().numpy().T  # (samples, channels)
 
     original_sr = _read_sample_rate(audio_wav_path)
     out_sr = model.samplerate
-    if original_sr != model.samplerate:
-        from audio_mixer import resample_linear
 
+    def _to_numpy(tensor):
+        arr = tensor.cpu().numpy().T  # (samples, channels)
+        if original_sr != model.samplerate:
+            from audio_mixer import resample_linear
+
+            arr = resample_linear(arr, model.samplerate, original_sr)
+        return arr
+
+    instrumental_np = _to_numpy(instrumental)
+    vocals_np = _to_numpy(vocals)
+    if original_sr != model.samplerate:
         print(f"サンプルレートを {model.samplerate}Hz -> {original_sr}Hz にリサンプル中...")
-        instrumental_np = resample_linear(instrumental_np, model.samplerate, original_sr)
         out_sr = original_sr
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     sf.write(str(instrumental_path), instrumental_np, out_sr, subtype="PCM_24")
+    sf.write(str(vocals_path), vocals_np, out_sr, subtype="PCM_24")
     print(f"インストゥルメンタルを保存: {instrumental_path}")
-    return instrumental_path
+    print(f"ボーカルのみの音声を保存: {vocals_path}")
+    return instrumental_path, vocals_path
 
 
 def main() -> None:
@@ -109,7 +130,7 @@ def main() -> None:
         audio_wav_path = paths.audio_wav
         cache_dir = paths.cache_dir
 
-    separate(audio_wav_path, cache_dir)
+    separate_stems(audio_wav_path, cache_dir)
 
 
 if __name__ == "__main__":

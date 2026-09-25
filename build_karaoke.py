@@ -58,7 +58,7 @@ def main() -> None:
         ffmpeg_utils.extract_audio(video_path, paths.audio_wav)
 
     print("=== 4/6: ボーカル分離 (キャッシュ済みならスキップ) ===")
-    instrumental_path = separate_vocals.separate(paths.audio_wav, paths.cache_dir)
+    instrumental_path, _vocals_path = separate_vocals.separate_stems(paths.audio_wav, paths.cache_dir)
 
     print("=== 5/6: 歌詞区間のみボーカルを下げた音声を合成 ===")
     windows_ms = [

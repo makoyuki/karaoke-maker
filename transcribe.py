@@ -17,6 +17,7 @@ from pathlib import Path
 import config
 import ffmpeg_utils
 import lyrics_format
+import separate_vocals
 
 
 def _add_nvidia_dll_dirs_to_path() -> None:
@@ -59,6 +60,12 @@ def transcribe_words(
 ) -> list[lyrics_format.Word]:
     """faster-whisperで単語レベルタイムスタンプ付き書き起こしを行う。
 
+    `audio_path` にはボーカルのみに分離済みの音声(separate_vocals.separate_stems()の
+    vocals_path)を渡すことを想定している。伴奏が混ざった原音のまま渡すと、楽器の音に
+    紛れて明らかな聞き間違い("in your arms"を"in your arse"と誤認識する等)が
+    実機で多発したため、この関数自体は音声パスを受け取るだけの単純な形にしてある
+    (どの音声を渡すかはmain()側の責務)。
+
     ASRの実装はこの関数の裏に隠蔽してある。将来whisperx等に差し替える場合も
     ここだけの変更で済み、lyrics_format/ass_builder/audio_mixer 側は影響を受けない。
     """
@@ -79,7 +86,12 @@ def transcribe_words(
         str(audio_path),
         language=language,
         word_timestamps=True,
-        vad_filter=True,
+        # VAD(無音/非音声判定)は歌声+伴奏を「非音声」と誤判定して歌詞区間を
+        # 丸ごと読み飛ばすことが実機で確認されたため無効化している。
+        vad_filter=False,
+        # 長い無音/インストゥルメンタル区間で直前の文を繰り返す幻覚(hallucination)を
+        # 抑えるため、前のセグメントのテキストを次のデコードの条件に使わない。
+        condition_on_previous_text=False,
     )
 
     words: list[lyrics_format.Word] = []
@@ -138,20 +150,23 @@ def main() -> None:
     paths = config.resolve_paths(video_path)
     paths.cache_dir.mkdir(parents=True, exist_ok=True)
 
-    print("=== 1/3: 音声を抽出 ===")
+    print("=== 1/4: 音声を抽出 ===")
     if not paths.audio_wav.exists():
         ffmpeg_utils.extract_audio(video_path, paths.audio_wav)
     else:
         print(f"既存の音声ファイルを使用: {paths.audio_wav}")
 
-    print("=== 2/3: AIで書き起こし (単語レベルタイムスタンプ) ===")
-    words = transcribe_words(paths.audio_wav, language=args.language, model_size=args.model)
+    print("=== 2/4: ボーカルを分離 (書き起こし精度向上のため。キャッシュ済みならスキップ) ===")
+    _instrumental_path, vocals_path = separate_vocals.separate_stems(paths.audio_wav, paths.cache_dir)
+
+    print("=== 3/4: AIで書き起こし (単語レベルタイムスタンプ、分離済みボーカルを使用) ===")
+    words = transcribe_words(vocals_path, language=args.language, model_size=args.model)
     if not words:
         print("書き起こし結果が空でした。音声に歌声が含まれているか確認してください。")
         sys.exit(1)
     groups = group_words_by_gap(words)
 
-    print("=== 3/3: 編集用歌詞ファイルを書き出し ===")
+    print("=== 4/4: 編集用歌詞ファイルを書き出し ===")
     header = (
         "karaoke-maker が自動生成した歌詞ドラフトです。\n"
         f"元動画: {video_path.name}\n"

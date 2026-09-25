@@ -32,6 +32,7 @@ class Paths:
     cache_dir: Path
     audio_wav: Path
     instrumental_wav: Path
+    vocals_wav: Path
     lyrics_draft: Path
     ass_file: Path
     mixed_audio: Path
@@ -48,6 +49,7 @@ def resolve_paths(video_path) -> Paths:
         cache_dir=cache_dir,
         audio_wav=cache_dir / "audio.wav",
         instrumental_wav=cache_dir / "instrumental.wav",
+        vocals_wav=cache_dir / "vocals.wav",
         lyrics_draft=video.parent / f"{video.stem}.lyrics.txt",
         ass_file=cache_dir / "karaoke.ass",
         mixed_audio=cache_dir / "mixed_audio.wav",

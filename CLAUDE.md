@@ -125,18 +125,47 @@
 - **`subtitle_burner.py`** — `burn_subtitles()` でASSを `ass=` フィルタ経由で焼き込み
   (音声はこの時点ではまだ元のまま)、`mux_audio()` で焼き込み済み動画にダッキング後の
   音声を差し替えて結合する2段階構成。
-- **`transcribe.py`** — フェーズ1。`transcribe_words()` がfaster-whisperで単語レベル
+- **`transcribe.py`** — フェーズ1。音声抽出 → **ボーカル分離(separate_vocals.separate_stems)** →
+  分離済みボーカルのみをASR入力に使う、という順序になっている(理由は下記
+  「ASR精度についての実機知見」参照)。`transcribe_words()` がfaster-whisperで単語レベル
   タイムスタンプ付き書き起こしを行う。ASR実装はこの1関数の裏に隠蔽してあり、
   将来whisperx等に差し替える場合もここだけの変更で完結する設計(他モジュールは
   `lyrics_format.Word` のリストだけを見る)。`group_words_by_gap()` が単語間の無音間隔
   から歌詞の表示行(グループ)を推定する簡易ヒューリスティック。
-- **`separate_vocals.py`** — Demucs (`htdemucs_ft`)でボーカル分離し、インストゥルメンタル
-  ステムを `<動画名>.karaoke_cache/instrumental.wav` にキャッシュする。歌詞テキストの
-  修正だけなら再実行不要になるよう、`build_karaoke.py` から呼ばれても既存キャッシュが
-  あれば即座に返す。単独実行も可能。
+- **`separate_vocals.py`** — Demucs (`htdemucs_ft`)でボーカル/インストゥルメンタルの両方に
+  分離し、`separate_stems()` が `<動画名>.karaoke_cache/instrumental.wav` と
+  `vocals.wav` の両方をキャッシュして `(instrumental_path, vocals_path)` を返す。
+  インストゥルメンタルは `build_karaoke.py` のダッキング用、ボーカルのみは
+  `transcribe.py` のASR入力用に使う(1回のDemucs実行で両方が手に入るため分離処理自体は
+  一度だけ)。両ファイルとも既にあれば即座に返す。単独実行も可能。
 - **`build_karaoke.py`** — フェーズ2のオーケストレーター。動画長取得 → 歌詞パース・
-  終了時刻計算 → 音声抽出(未抽出時) → ボーカル分離(キャッシュ利用) → ダッキング音声合成 →
-  ASS生成・焼き込み → 音声差し替え、の順に上記モジュールを呼び出す。
+  終了時刻計算 → 音声抽出(未抽出時) → ボーカル分離(キャッシュ利用、transcribe.pyが既に
+  実行していれば再利用される) → ダッキング音声合成 → ASS生成・焼き込み → 音声差し替え、
+  の順に上記モジュールを呼び出す。
+
+### ASR精度についての実機知見(2026年に実機のWindows機で確認)
+
+英語曲での初回実機テストで、歌詞の書き起こしが著しく不正確だった(例:
+"In your arms, I'm quietly breathing" が "your arse... I'm... quietly breathing"に、
+歌詞のある区間が20秒近くまるごと欠落する、等)。原因は2つ複合していたと判断した:
+
+1. **VAD(`vad_filter=True`)が歌声+伴奏を非音声と誤判定し、歌詞区間を丸ごと
+   読み飛ばしていた**。Silero VADは通常の会話音声向けに調整されており、楽器音に
+   埋もれた歌声を検出できないことがある。`vad_filter=False`に変更。
+2. **伴奏が混ざった原音のままASRに渡していたため、楽器音に歌声が埋もれて
+   明らかな聞き間違いが多発していた**。この対策として、ASRに渡す音声を
+   「Demucsで分離したボーカルのみの音声(`vocals.wav`)」に変更した
+   (`transcribe.py`のパイプライン順序をASRの前にボーカル分離を行う形に変更)。
+
+合わせて、長い無音/インストゥルメンタル区間で直前の文を繰り返す幻覚
+(hallucination)を抑えるため `condition_on_previous_text=False` も設定した。
+
+この変更はこのLinux機ではGPU/ASRが動かせないため実機での効果検証はできていない。
+まだ精度が不十分な場合に次に試す価値がある案:
+- `--model`をより大きい/小さいサイズに変えて比較する
+- Demucsのモデルを`htdemucs_ft`から`htdemucs`(通常版)や`mdx_extra`等に変えてみる
+  (ファインチューン版が必ずしも全曲で最良とは限らない)
+- `initial_prompt`引数でWhisperにジャンル/曲名のヒントを与える
 
 ### なぜ2段階(transcribe → 手動編集 → build)か
 
