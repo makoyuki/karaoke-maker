@@ -66,6 +66,17 @@
   新たに`subprocess.run(..., text=True)`を追加する場合は必ず同様に`encoding`を明示すること。
 - 一方、Pythonの`.py`ソースファイル自体はPython 3の仕様でUTF-8前提として読み込まれるため
   問題なし。`lyrics_format.py`等のファイルI/Oも`encoding="utf-8"`を明示済み。
+- **`pip install`が途中で失敗した状態で再実行すると、依存パッケージが入っていないまま
+  素通りしてしまう既知の罠があった**。`run_transcribe.bat`/`run_build.bat`は当初
+  `karaoke_env\Scripts\activate.bat`の有無だけで「セットアップ済みか」を判定していたが、
+  `python -m venv`はvenv自体を作った後に`pip install`が失敗しても中断せず、venvフォルダは
+  存在してしまう。そのため上記のrequirements.txt起因のインストール失敗が起きた際、
+  venv自体は作成済みのため次回実行時に「セットアップ済み」と誤判定され、
+  `pip install`が二度と実行されず`ModuleNotFoundError: No module named 'faster_whisper'`
+  等で落ちる、という実際の事故が発生した。対策として、`pip install`が成功した時だけ
+  `karaoke_env\.setup_complete`という空マーカーファイルを作成し、両batファイルは
+  venvの有無ではなくこのマーカーファイルの有無で再インストールの必要性を判定するように
+  変更した。
 
 ## Architecture
 
