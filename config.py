@@ -6,6 +6,13 @@ from pathlib import Path
 
 # --- ASR (歌詞の自動書き起こし) ---
 WHISPER_MODEL_SIZE = "large-v3"
+# faster-whisperの既定(0.6)だと、曲終盤のフェードアウト等で小さくなったボーカルを
+# 「無音/非音声」と誤判定して読み飛ばすことが実機で確認されたため、緩めている
+# (無音判定の確信度がこの値を超えない限りスキップしないようにする)。
+WHISPER_NO_SPEECH_THRESHOLD = 0.9
+# この長さ(ms)以上、単語が検出されない区間があった場合、間奏等ではなく
+# ASRが歌声を読み飛ばした可能性を歌詞ドラフトファイルに警告として書き出す。
+GAP_WARNING_THRESHOLD_MS = 4000
 
 # --- ボーカル分離 ---
 DEMUCS_MODEL = "htdemucs_ft"
