@@ -27,6 +27,12 @@ def main() -> None:
     parser.add_argument("--crossfade-ms", type=int, default=config.CROSSFADE_MS)
     parser.add_argument("--pre-roll-ms", type=int, default=config.PRE_ROLL_MS)
     parser.add_argument("--post-roll-ms", type=int, default=config.POST_ROLL_MS)
+    parser.add_argument(
+        "--offset-ms", type=int, default=0,
+        help="字幕(カラオケ色送り)とボーカルダッキングのタイミングを全体で一律にずらす"
+             "補正値(ミリ秒)。音より字幕が早い(先行している)場合は正の値、"
+             "遅い場合は負の値を指定する。例: --offset-ms 200",
+    )
     args = parser.parse_args()
 
     video_path = Path(args.video)
@@ -51,6 +57,8 @@ def main() -> None:
     if not groups:
         print("歌詞ファイルに有効な行がありません。")
         sys.exit(1)
+    if args.offset_ms:
+        lyrics_format.shift_timestamps(groups, args.offset_ms)
     lyrics_format.assign_end_times(groups, duration_ms)
 
     print("=== 3/6: 音声を抽出 (未抽出の場合) ===")

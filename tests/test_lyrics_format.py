@@ -12,6 +12,7 @@ from lyrics_format import (
     render_lyrics_text,
     assign_end_times,
     group_time_range,
+    shift_timestamps,
 )
 
 
@@ -98,6 +99,20 @@ def test_group_time_range_does_not_go_below_zero():
     assign_end_times(groups, video_duration_ms=10000)
     start, _ = group_time_range(groups[0], pre_roll_ms=500, post_roll_ms=150, clamp_max_ms=10000)
     assert start == 0
+
+
+def test_shift_timestamps_positive_offset():
+    groups = [LyricsGroup(words=[Word("a", 1000), Word("b", 1500)])]
+    shift_timestamps(groups, 300)
+    assert groups[0].words[0].start_ms == 1300
+    assert groups[0].words[1].start_ms == 1800
+    assert groups[0].words[0].end_ms is None  # 再計算が必要なためリセットされる
+
+
+def test_shift_timestamps_negative_offset_clamps_at_zero():
+    groups = [LyricsGroup(words=[Word("a", 100)])]
+    shift_timestamps(groups, -300)
+    assert groups[0].words[0].start_ms == 0
 
 
 def _run_all() -> None:

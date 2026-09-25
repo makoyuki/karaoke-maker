@@ -94,6 +94,20 @@ def render_lyrics_text(groups: list[LyricsGroup], header_comment: str = "") -> s
     return "\n".join(lines) + "\n"
 
 
+def shift_timestamps(groups: list[LyricsGroup], offset_ms: int) -> None:
+    """全単語の開始時刻を一律に offset_ms だけずらす(0未満にはクランプする)。
+
+    音と字幕(カラオケの色送り)がAIの単語タイムスタンプの精度限界により
+    一定方向に系統的にズレている場合の簡易補正用。offset_msが正なら遅く、
+    負なら早くなる方向にずらす。assign_end_times を呼ぶ前に使うこと
+    (end_msは開始時刻から再計算されるため)。
+    """
+    for group in groups:
+        for word in group.words:
+            word.start_ms = max(0, word.start_ms + offset_ms)
+            word.end_ms = None
+
+
 def assign_end_times(
     groups: list[LyricsGroup],
     video_duration_ms: int,
