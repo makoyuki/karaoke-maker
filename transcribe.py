@@ -109,6 +109,9 @@ def transcribe_words(
         # no_speech_thresholdを緩めた副作用による幻覚(前奏・間奏で存在しない
         # 文章をでっち上げる)を抑えるための、faster-whisper側の専用対策。
         hallucination_silence_threshold=config.WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC,
+        # 既定値(2.4)だと、繰り返しの多い正当な掛け声・フレーズが幻覚と誤判定され
+        # 丸ごと破棄されることが実機で確認されたため緩めている。
+        compression_ratio_threshold=config.WHISPER_COMPRESSION_RATIO_THRESHOLD,
     )
 
     groups: list[lyrics_format.LyricsGroup] = []
