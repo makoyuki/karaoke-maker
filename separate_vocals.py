@@ -47,6 +47,10 @@ def separate_stems(
         print(f"キャッシュ済みのステムを使用: {instrumental_path}, {vocals_path}")
         return instrumental_path, vocals_path
 
+    import ffmpeg_utils
+
+    ffmpeg_utils.ensure_ffmpeg_on_path()  # DemucsのAudioFileが内部でbare名の"ffmpeg"を呼ぶため
+
     import torch
     import soundfile as sf
     from demucs.pretrained import get_model

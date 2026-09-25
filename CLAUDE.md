@@ -92,6 +92,19 @@
   実行時間への影響は小さい。requirements.txtの変更やインストール失敗からの再実行を
   自動的に正しく扱えることの方を優先した)。
 
+### Demucsが内部でffmpegをPATH解決に頼って呼び出す問題
+
+実機で `demucs.audio.AudioFile` の内部処理が `subprocess` 経由でbare名の
+`"ffmpeg"` を呼び出し、`FileNotFoundError: [WinError 2]` で失敗することを確認した。
+このプロジェクト自身のffmpeg呼び出し(`ffmpeg_utils.run_ffmpeg()`等)は
+`find_ffmpeg()` が返す相対パス(`ffmpeg\ffmpeg.exe`)を直接使うためPATHに依存しないが、
+Demucsはそうなっていない。また `setup_ffmpeg.py` が行うPATH追加(`os.environ["PATH"]`)は
+その`python setup_ffmpeg.py`という単発プロセス内だけの変更であり、後続の
+`python transcribe.py`という別プロセスには伝わらない(バッチファイルでプロセスが
+分かれているため)。対処として `ffmpeg_utils.ensure_ffmpeg_on_path()` を追加し、
+`separate_vocals.separate_stems()` がDemucsを使う直前に呼んで、同一プロセス内で
+`./ffmpeg` フォルダを明示的にPATHへ追加するようにした。
+
 ## Architecture
 
 - **`config.py`** — モデル名・クロスフェード長・ASSの見た目などの定数と、

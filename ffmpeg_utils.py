@@ -21,6 +21,23 @@ def escape_ffmpeg_filter_path(path) -> str:
     return normalized.replace(":", "\\\\:")
 
 
+def ensure_ffmpeg_on_path() -> None:
+    """カレントディレクトリの `./ffmpeg` フォルダをこのプロセスのPATH環境変数に追加する。
+
+    このプロジェクト自身のffmpeg呼び出し(run_ffmpeg等)はfind_ffmpeg()が返す相対パスを
+    直接使うためPATHには依存しない。しかしDemucs等の外部ライブラリが内部で
+    bare名の"ffmpeg"をsubprocessで呼び出す場合、その呼び出しはPATH解決に依存する。
+    `setup_ffmpeg.py`が行うPATH追加は別プロセス(単発の`python setup_ffmpeg.py`実行)の
+    中だけの変更であり、後続の`python transcribe.py`等の別プロセスには伝わらない
+    (実機で `FileNotFoundError: [WinError 2]` としてDemucsのffmpeg呼び出しが
+    失敗することを確認済み)。そのためDemucs等を呼ぶ前に、同一プロセス内で
+    明示的にこの関数を呼んでPATHに追加する必要がある。
+    """
+    local_dir = Path("ffmpeg").resolve()
+    if local_dir.is_dir():
+        os.environ["PATH"] = str(local_dir) + os.pathsep + os.environ.get("PATH", "")
+
+
 def find_ffmpeg() -> str:
     """カレントディレクトリの ffmpeg/ffmpeg(.exe) を優先し、なければPATH上のものを使う。"""
     local = Path("ffmpeg") / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
