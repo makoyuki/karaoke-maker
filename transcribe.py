@@ -95,11 +95,21 @@ def transcribe_words(
         # 既定値(0.6)だと曲終盤のフェードアウト等で小さくなったボーカルを
         # 「無音」と誤判定して読み飛ばすことが実機で確認されたため緩めている。
         no_speech_threshold=config.WHISPER_NO_SPEECH_THRESHOLD,
+        # no_speech_thresholdを緩めた副作用による幻覚(前奏・間奏で存在しない
+        # 文章をでっち上げる)を抑えるための、faster-whisper側の専用対策。
+        hallucination_silence_threshold=config.WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC,
     )
 
     words: list[lyrics_format.Word] = []
     for segment in segments:
         if not segment.words:
+            continue
+        if _looks_like_hallucination(segment.text):
+            print(
+                f"警告: 幻覚(hallucination)の可能性がある区間を除外しました "
+                f"({_format_mmss(int(round(segment.start * 1000)))} - "
+                f"{_format_mmss(int(round(segment.end * 1000)))}): {segment.text!r}"
+            )
             continue
         for w in segment.words:
             text = w.word.strip()
@@ -107,6 +117,11 @@ def transcribe_words(
                 continue
             words.append(lyrics_format.Word(text=text, start_ms=int(round(w.start * 1000))))
     return words
+
+
+def _looks_like_hallucination(text: str) -> bool:
+    """既知のWhisper定型幻覚パターンを含むかどうかを判定する(config.py参照)。"""
+    return any(phrase in text for phrase in config.WHISPER_HALLUCINATION_PHRASES)
 
 
 def group_words_by_gap(

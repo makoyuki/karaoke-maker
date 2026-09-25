@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from lyrics_format import Word
-from transcribe import group_words_by_gap, find_large_gaps, _format_mmss
+from transcribe import group_words_by_gap, find_large_gaps, _format_mmss, _looks_like_hallucination
 
 
 def test_group_words_by_gap_splits_on_long_pause():
@@ -47,6 +47,16 @@ def test_find_large_gaps_detects_gap_between_groups():
     ]
     gaps = find_large_gaps(groups, threshold_ms=4000)
     assert gaps == [(5500, 25000)]
+
+
+def test_looks_like_hallucination_detects_known_patterns():
+    assert _looks_like_hallucination("作詞・作曲・編曲　初音ミク")
+    assert _looks_like_hallucination("ご視聴ありがとうございました")
+
+
+def test_looks_like_hallucination_does_not_flag_normal_lyrics():
+    assert not _looks_like_hallucination("Slowly shifting, gently drifting")
+    assert not _looks_like_hallucination("今日はいい天気だね")
 
 
 def test_format_mmss():
