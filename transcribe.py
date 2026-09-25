@@ -21,27 +21,33 @@ import lyrics_format
 
 def _add_nvidia_dll_dirs_to_path() -> None:
     """Windows限定: faster-whisperのバックエンドであるctranslate2は、動作に
-    cuDNN8系のDLL(cudnn_ops_infer64_8.dll等)を必要とするが、これを自前で
-    同梱していない。torchのCUDAホイールとは別物であり、torch/Demucsが動いていても
-    ctranslate2は見つけられない("Could not locate cudnn_ops_infer64_8.dll"で失敗する)。
+    cuDNN/cuBLASのDLLを必要とするが、これを自前で同梱していない。torchのCUDAホイールとは
+    別物であり、torch/Demucsが動いていてもctranslate2は見つけられない
+    ("Could not locate cudnn_ops_infer64_8.dll" や
+    "Library cublas64_12.dll is not found" で失敗する)。
 
-    requirements.txtでインストールしている nvidia-cudnn-cu11 / nvidia-cublas-cu11
-    パッケージが同じDLL群を同梱しているため、そのbinフォルダをこのプロセスのPATHに
-    追加することでシステム側への別途インストールなしに解決する。
+    実機で確認した限り、このctranslate2のビルドはcuDNN8系のDLLを使う一方で
+    cuBLASだけはバージョン12(cublas64_12.dll)を要求するという組み合わせだった
+    (cuDNN8=CUDA11相当、cuBLAS12=CUDA12相当、という一見不整合な組み合わせだが、
+    実際にそう動作したのでそのまま対応している)。そのためrequirements.txtでは
+    nvidia-cudnn-cu11 と nvidia-cublas-cu12 を両方インストールしている。
+
+    どのnvidia-*パッケージが実際にインストールされているかにこの関数が依存しないよう、
+    `nvidia` 名前空間パッケージ配下にある `*/bin` フォルダを全て走査してPATHに追加する
+    (個別のサブパッケージ名をハードコードしない汎用的な実装)。
     """
     if os.name != "nt":
         return
     try:
-        import nvidia.cudnn
-        import nvidia.cublas
+        import nvidia
     except ImportError:
-        # 未インストールならここでは何もしない(WhisperModelのロードでエラーが出た場合は
-        # requirements.txtのnvidia-cudnn-cu11/nvidia-cublas-cu11が入っているか確認する)。
+        # 未インストールならここでは何もしない(WhisperModelのロードでDLLエラーが出た場合は
+        # requirements.txtのnvidia-cudnn-cu11/nvidia-cublas-cu12が入っているか確認する)。
         return
-    for module in (nvidia.cudnn, nvidia.cublas):
-        bin_dir = Path(module.__file__).resolve().parent / "bin"
-        if bin_dir.is_dir():
-            os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+    for base in nvidia.__path__:
+        for bin_dir in Path(base).glob("*/bin"):
+            if bin_dir.is_dir():
+                os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
 def transcribe_words(

@@ -25,15 +25,19 @@
 1. `pip install -r requirements.txt` が通ること。実際に解決された torch/ctranslate2/demucs
    のバージョンを確認し、必要なら `requirements.txt` をピン止めし直す。
 2. `python -c "import torch; print(torch.cuda.is_available())"` でGPU認識確認。
-3. faster-whisperの `large-v3` モデルロードでcuDNN関連のDLLエラーが出ないか。
-   **実機で `Could not locate cudnn_ops_infer64_8.dll` が発生することを確認済み** —
-   ctranslate2(faster-whisperのバックエンド)はcuDNN8/cuBLASのDLLを自前で
-   同梱しておらず、torchのCUDAホイールとも別物のため、torch/Demucsが動いていても
-   これだけ失敗する。対処として `requirements.txt` に `nvidia-cudnn-cu11` /
-   `nvidia-cublas-cu11` を追加し、`transcribe.py` の
-   `_add_nvidia_dll_dirs_to_path()` でそのDLLフォルダを実行時にPATHへ追加するように
-   した。それでも解決しない場合は `ctranslate2` のバージョン範囲(下記コメント参照)を
-   疑う。
+3. faster-whisperの `large-v3` モデルロードでcuDNN/cuBLAS関連のDLLエラーが出ないか。
+   **実機で2種類のDLLエラーが順番に発生することを確認済み**:
+   `Could not locate cudnn_ops_infer64_8.dll`(cuDNN8系)→対処後→
+   `Library cublas64_12.dll is not found`(cuBLAS12系)。ctranslate2
+   (faster-whisperのバックエンド)はこれらのDLLを自前で同梱しておらず、torchの
+   CUDAホイールとも別物のため、torch/Demucsが動いていてもこれだけ失敗する。
+   このctranslate2ビルドは「cuDNN8系 + cuBLAS12系」という一見不整合な組み合わせを
+   実際に要求することを確認済み。対処として `requirements.txt` に
+   `nvidia-cudnn-cu11` と `nvidia-cublas-cu12` を追加し、`transcribe.py` の
+   `_add_nvidia_dll_dirs_to_path()` で `nvidia` 名前空間パッケージ配下の
+   `*/bin` を全て走査してPATHに追加するようにした(個別パッケージ名に依存しない
+   実装のため、今後さらに別のDLLが必要と分かった場合もrequirements.txtに
+   該当のnvidia-*パッケージを追加するだけで対応できる)。
 4. `python setup_ffmpeg.py` 後 `ffmpeg\ffmpeg.exe -version` が通ること。
 5. 短い(30秒程度の)クリップで `transcribe.py` を実行し、`.lyrics.txt` のタイミングが
    実際の音声とだいたい合っているか耳で確認。
