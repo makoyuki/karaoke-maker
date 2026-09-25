@@ -52,18 +52,17 @@ Whisperのセグメント分割は言語を問わず本来の発話の区切り�
 緩めた(前項参照)副作用でもある: 無音判定をしにくくした結果、本当に無音/楽器のみの
 区間でも「何か言葉があるはず」とAIが判断しやすくなってしまった。
 
-対策として`transcribe_words()`に2段構えの対処を追加した:
-1. `hallucination_silence_threshold`(`config.WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC`、
-   既定2.0秒) — `word_timestamps=True`使用時に幻覚が疑われる無音区間をスキップする
-   faster-whisper側の専用機能。**このパラメータが実際にインストールされている
-   faster-whisperのバージョンに存在するかは未検証**(存在しない場合は
-   `model.transcribe()`呼び出しで`TypeError`になるので、その場合はこの引数を
-   削除する必要がある)。
+対策として当初`transcribe_words()`に2段構えの対処を追加した:
+1. `hallucination_silence_threshold`(faster-whisper側の専用機能。
+   `word_timestamps=True`使用時に幻覚が疑われる無音区間をスキップする)。
 2. `WHISPER_HALLUCINATION_PHRASES`(config.py) — 既知の定型幻覚パターンの一覧。
    `_looks_like_hallucination()`がセグメントのテキストにこれらが含まれるか判定し、
    該当すればそのセグメントの単語を丸ごと除外し、コンソールに警告を出す。
-   1.だけでは防げない場合の安全網であり、別の曲で別の幻覚パターンが出た場合は
-   このリストに追記する運用を想定している。
+
+**しかし1.は実機で処理がハングする重大な問題を引き起こしたため、その後撤回した**
+(詳細は後述の「`hallucination_silence_threshold`によるハング」の項を参照)。
+現在の幻覚対策は2.のテキストベースの事後チェックのみで行っている。これは
+書き起こし完了後に文字列比較するだけの軽量な処理であり、ハングのリスクがない。
 
 ### 繰り返しの多い正当な歌詞(掛け声等)が幻覚と誤判定されて丸ごと消える問題
 
@@ -90,6 +89,33 @@ ASRモデル自体の限界であり、コード側のパラメータ調整で�
 該当区間は幻覚除外により歌詞グループが存在しない状態になる(=`find_large_gaps()`の
 警告に時間範囲として現れる)ため、ユーザーが実際の歌詞を`.lyrics.txt`に
 手動で追記する運用でカバーする(既存の「検出漏れ」への対処法がそのまま使える)。
+
+### `hallucination_silence_threshold`によるハング(実機で確認、撤回済み)
+
+上記の`compression_ratio_threshold`を既定値(2.4)に戻した直後、実機で
+「ボーカル分離は完走するが、その後の書き起こしでハルシネーション警告が出た後
+応答が返らず`.lyrics.txt`が生成されない」というハング事象が発生した。
+
+原因として`hallucination_silence_threshold`(前項参照、当時
+`WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC=2.0`として有効化していた)を
+強く疑っている: `compression_ratio_threshold=4.0`(緩めた状態)の時はこの
+かけ声の区間が内部的に幻覚と判定されず素通りしていたためハングしなかったが、
+既定値(2.4)に戻したことで同じ区間が今度はfaster-whisper内部でも幻覚と
+判定されるようになり、`hallucination_silence_threshold`が持つ「無音区間を
+探して読み飛ばし、再試行する」という内部ロジックに入り込み、それが正常に
+終了しない(ハングする)状態になったと考えられる。`vad_filter=False`にしている
+ため、この内部ロジックが本来頼りにするはずのVAD由来の無音区間情報が
+得られず、正しく終了できなかった可能性がある。**この因果関係自体は
+GPU無しのこの開発機では検証できておらず、あくまで実機での症状変化の
+タイミングから推測した仮説**。
+
+対策として`hallucination_silence_threshold`の使用を完全に撤回した
+(`transcribe_words()`の`model.transcribe()`呼び出しから該当引数を削除、
+`config.WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC`も削除)。幻覚対策は
+`WHISPER_HALLUCINATION_PHRASES`によるテキストベースの事後チェック
+(`_looks_like_hallucination()`)のみで行う。この方式は書き起こし完了後に
+文字列比較するだけの軽量な処理であり、faster-whisper内部の複雑な再試行
+ロジックを経由しないためハングのリスクがない。
 
 ### 方言・日英混在への対応方針
 

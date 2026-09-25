@@ -106,11 +106,11 @@ def transcribe_words(
         # 既定値(0.6)だと曲終盤のフェードアウト等で小さくなったボーカルを
         # 「無音」と誤判定して読み飛ばすことが実機で確認されたため緩めている。
         no_speech_threshold=config.WHISPER_NO_SPEECH_THRESHOLD,
-        # no_speech_thresholdを緩めた副作用による幻覚(前奏・間奏で存在しない
-        # 文章をでっち上げる)を抑えるための、faster-whisper側の専用対策。
-        hallucination_silence_threshold=config.WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC,
-        # 既定値(2.4)だと、繰り返しの多い正当な掛け声・フレーズが幻覚と誤判定され
-        # 丸ごと破棄されることが実機で確認されたため緩めている。
+        # hallucination_silence_thresholdは使わない: 幻覚が疑われた際にfaster-whisper
+        # 内部で無音区間を探して読み飛ばす再試行ロジックが働くが、通常の発話と大きく
+        # 異なる特殊な発声(かけ声等)に対してこの内部ロジックが正常に終了せず処理が
+        # 止まる(ハングする)ことが実機で確認された。幻覚対策は_looks_like_hallucination()
+        # による書き起こし後のテキストチェック(軽量でハングの心配がない)のみに絞る。
         compression_ratio_threshold=config.WHISPER_COMPRESSION_RATIO_THRESHOLD,
     )
 

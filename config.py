@@ -13,13 +13,15 @@ WHISPER_NO_SPEECH_THRESHOLD = 0.9
 # 上記でno_speech_thresholdを緩めた副作用として、前奏・間奏(楽器のみ)の区間で
 # Whisperが「もっともらしい」文章をでっち上げる幻覚(hallucination)が実機で
 # 確認された(日本語曲で「作詞・作曲・編曲・初音ミク」等、Whisperで頻発することが
-# 知られている定型幻覚パターンが実際に出現)。word_timestamps=True使用時、
-# この長さ(秒)を超える無音区間で幻覚が疑われる場合にスキップするfaster-whisper
-# 側の専用機能。
-WHISPER_HALLUCINATION_SILENCE_THRESHOLD_SEC = 2.0
-# 上記だけでは防げない場合の安全網。この一覧のいずれかを含むセグメントは
+# 知られている定型幻覚パターンが実際に出現)。この一覧のいずれかを含むセグメントは
 # 丸ごと幻覚と判断して除外する(既知のWhisper定型幻覚パターン。曲によって
 # 別のパターンが出た場合はこの一覧に追記する)。
+#
+# faster-whisper側の専用機能である hallucination_silence_threshold も試したが、
+# 通常の発話と大きく異なる特殊な発声(かけ声等)に対して内部の再試行ロジックが
+# 正常に終了せずハングすることが実機で確認されたため使用していない
+# (transcribe.pyのtranscribe_words()内のコメント参照)。幻覚対策はこの
+# テキストベースの事後チェックのみで行う。
 WHISPER_HALLUCINATION_PHRASES = [
     "作詞", "作曲", "編曲", "初音ミク",
     "ご視聴ありがとう", "字幕", "チャンネル登録", "高評価",
