@@ -18,8 +18,8 @@ def test_split_into_groups_splits_evenly_when_over_limit():
     # 実機で報告された事例の再現: 間が詰まって1セグメントにまとまった14単語。
     starts = [53300, 53860, 54400, 54580, 54820, 55120, 55460,
               55620, 55880, 56280, 56560, 56740, 57100, 57340]
-    texts = ["Holding", "you,", "I", "start", "to", "wonder", "that",
-             "pull", "you", "out", "or", "drag", "you", "under"]
+    texts = ["Walking", "down", "the", "road", "I", "see", "a",
+             "light", "in", "the", "window", "over", "there", "again"]
     words = [Word(t, s) for t, s in zip(texts, starts)]
 
     groups = _split_into_groups(words, max_words_per_group=7)

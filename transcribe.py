@@ -73,7 +73,7 @@ def transcribe_words(
 
     `audio_path` にはボーカルのみに分離済みの音声(separate_vocals.separate_stems()の
     vocals_path)を渡すことを想定している。伴奏が混ざった原音のまま渡すと、楽器の音に
-    紛れて明らかな聞き間違い("in your arms"を"in your arse"と誤認識する等)が
+    紛れて明らかな聞き間違い(英語の短いフレーズを、似た音の別の単語と誤認識する等)が
     実機で多発したため、この関数自体は音声パスを受け取るだけの単純な形にしてある
     (どの音声を渡すかはmain()側の責務)。
 

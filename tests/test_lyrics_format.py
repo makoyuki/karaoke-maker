@@ -102,7 +102,7 @@ def test_group_time_range_does_not_go_below_zero():
 
 
 def test_parse_explicit_end_range_syntax():
-    text = "[01:00.240-01:03.500] Daydreamer\n"
+    text = "[01:00.240-01:03.500] Goodbye\n"
     groups = parse_lyrics_text(text)
     w = groups[0].words[0]
     assert w.start_ms == 60240
@@ -118,14 +118,14 @@ def test_parse_rejects_end_not_after_start():
 
 
 def test_assign_end_times_respects_explicit_end():
-    groups = [LyricsGroup(words=[Word("Daydreamer", 60240, end_ms=63500)])]
+    groups = [LyricsGroup(words=[Word("Goodbye", 60240, end_ms=63500)])]
     assign_end_times(groups, video_duration_ms=70000, last_word_hold_ms=1200)
     assert groups[0].words[0].end_ms == 63500  # 500msホールドで上書きされない
 
 
 def test_assign_end_times_still_clamps_explicit_end_to_next_group():
     groups = [
-        LyricsGroup(words=[Word("Daydreamer", 60240, end_ms=99999)]),  # 明示値が過大
+        LyricsGroup(words=[Word("Goodbye", 60240, end_ms=99999)]),  # 明示値が過大
         LyricsGroup(words=[Word("next", 61000)]),
     ]
     assign_end_times(groups, video_duration_ms=100000)
